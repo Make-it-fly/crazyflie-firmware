@@ -146,6 +146,18 @@ sensor as seeing nothing; `mifAvoid.offBlocks` = 1 brings back the
 blocking. The escape still never moves toward a side it cannot see.
 `mif.version` = 8.
 
+## mif.9: looser hover check; why no escape
+
+On the bench a hand near the hovering drone (cfclient, Switch controller)
+started no escape. The hover check now allows the drone 0.3 m/s (was
+0.15), a velocity command of 0.15 m/s (was 0.05; stick drift) and a
+position command 0.25 m away (was 0.15). Every object seen coming counts
+in `mifAvoid.approaches`; `mifAvoid.whyNot` and the console
+(`AVOID: Object from sensor <n> at <r> m: no escape (<why>)`) say why it
+did not start one: 1 escape off, 2 the drone moves, 3 the command moves
+it, 4 the command is not position or velocity (altitude hold), 5 no
+Multi-ranger, 6 cornered. `mif.version` = 9.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin

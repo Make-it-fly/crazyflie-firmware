@@ -57,6 +57,12 @@ static uint8_t avoidState = AVOID_IDLE;
 static uint16_t escapes;
 static uint16_t cornered;
 static uint8_t blockedMask;  // sensors that cut the setpoint, this tick
+static uint16_t approaches;  // objects seen coming toward the drone
+// Why the last approach did not start an escape: 0 it did, 1 escape off,
+// 2 the drone moves, 3 the command moves it, 4 command not position or
+// velocity (e.g. altitude hold), 5 no Multi-ranger, 6 already escaping or
+// cornered.
+static uint8_t whyNot;
 
 typedef struct { float x, y, z; } v3_t;
 
@@ -343,26 +349,27 @@ static bool appAtOldHold(const setpoint_t *sp)
          fabsf(sp->position.z - appHold.z) < 0.05f;
 }
 
-// The drone hovers: slow, and the app's setpoint is where it is (or still
-// its old hold point after an escape).
-static bool hovering(const setpoint_t *sp, const state_t *state)
+// 0 when the drone hovers: slow, and the command keeps it where it is (or
+// is still the app's old hold point after an escape); else why not (see
+// whyNot).
+static uint8_t notHovering(const setpoint_t *sp, const state_t *state)
 {
   v3_t vel = velOf(state);
-  if (sqrtf(vel.x * vel.x + vel.y * vel.y) > 0.15f || fabsf(vel.z) > 0.15f) {
-    return false;
+  if (sqrtf(vel.x * vel.x + vel.y * vel.y) > 0.3f || fabsf(vel.z) > 0.3f) {
+    return 2;
   }
   if (appAtOldHold(sp)) {
-    return true;
+    return 0;
   }
   if (sp->mode.x == modeAbs && sp->mode.y == modeAbs) {
     float dx = sp->position.x - state->position.x;
     float dy = sp->position.y - state->position.y;
-    return sqrtf(dx * dx + dy * dy) < 0.15f;
+    return sqrtf(dx * dx + dy * dy) < 0.25f ? 0 : 3;
   }
   if (sp->mode.x == modeVelocity && sp->mode.y == modeVelocity) {
-    return fabsf(sp->velocity.x) < 0.05f && fabsf(sp->velocity.y) < 0.05f;
+    return fabsf(sp->velocity.x) < 0.15f && fabsf(sp->velocity.y) < 0.15f ? 0 : 3;
   }
-  return false;
+  return 4;
 }
 
 // Stop: no setpoint closer than stopDist to what a sensor sees.
@@ -466,8 +473,20 @@ void mifAvoidUpdateSetpoint(setpoint_t *setpoint, const state_t *state,
           (threatGone() || now - stateSinceMs > CORNERED_HOLD_MS)) {
         setState(AVOID_IDLE);
       }
-      if (escapeOn && found != NO_SENSOR && avoidState != AVOID_CORNERED &&
-          deckPresent() && hovering(setpoint, state)) {
+      bool go = false;
+      if (found != NO_SENSOR) {
+        approaches++;
+        whyNot = !escapeOn ? 1
+               : !deckPresent() ? 5
+               : avoidState == AVOID_CORNERED ? 6
+               : notHovering(setpoint, state);
+        go = whyNot == 0;
+        if (!go) {
+          DEBUG_PRINT("Object from sensor %d at %.2f m: no escape (%d)\n",
+                      found, (double)obstacleAt(found), whyNot);
+        }
+      }
+      if (go) {
         threat = found;
         threatDir = worldDir(found, state->attitude.yaw);
         threatDir.z = 0;
@@ -582,6 +601,14 @@ LOG_ADD(LOG_UINT8, state, &avoidState)
  * @brief Number of escapes started
  */
 LOG_ADD(LOG_UINT16, escapes, &escapes)
+/**
+ * @brief Objects seen coming toward the drone
+ */
+LOG_ADD(LOG_UINT16, approaches, &approaches)
+/**
+ * @brief Why the last one did not start an escape: 0 it did, 1 escape off, 2 the drone moves, 3 the command moves it, 4 command not position or velocity (altitude hold), 5 no Multi-ranger, 6 cornered
+ */
+LOG_ADD(LOG_UINT8, whyNot, &whyNot)
 /**
  * @brief Number of times no free way was found
  */

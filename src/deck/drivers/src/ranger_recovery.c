@@ -319,7 +319,7 @@ static logByFunction_t zrAgeLogDef = {
   .acquireUInt16 = zrAge,
 };
 
-static uint8_t mifVersion = 8;
+static uint8_t mifVersion = 9;
 
 /**
  * Make-it-fly range sensor health.
@@ -360,7 +360,7 @@ LOG_GROUP_STOP(mifRng)
  */
 PARAM_GROUP_START(mif)
 /**
- * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone; 3: sensor presence really checked, switched-off sensors retried; 4: obstacle stop and escape; 5: restart failure steps, a whole-board failure no longer switches sensors off for good; 6: escape also for an object that appears close or comes inside the stop distance; 7: Multi-ranger restart as at start-up; 8: a switched-off sensor no longer blocks its direction)
+ * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone; 3: sensor presence really checked, switched-off sensors retried; 4: obstacle stop and escape; 5: restart failure steps, a whole-board failure no longer switches sensors off for good; 6: escape also for an object that appears close or comes inside the stop distance; 7: Multi-ranger restart as at start-up; 8: a switched-off sensor no longer blocks its direction; 9: looser hover check, why no escape)
  */
 PARAM_ADD(PARAM_UINT8 | PARAM_RONLY, version, &mifVersion)
 PARAM_GROUP_STOP(mif)
