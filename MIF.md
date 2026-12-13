@@ -174,6 +174,18 @@ sooner. A sensor that is not ready yet is waited for, so the cycle is
 never shorter than the sensors allow; `multiranger.cycleMs` logs the
 real cycle. `mif.version` = 10.
 
+## mif.11: distances tripled
+
+On the bench the drone reacted only when the hand was about 10 cm away,
+too close to the propellers. Owner decision: triple the distances.
+`mifAvoid.stop` 0.9 m (was 0.3), `mifAvoid.trigger` 1.2 m (was 0.4).
+The free space an escape leg needs beyond its end, and the distance that
+cuts a leg short, is now its own parameter `mifAvoid.clear` (0.3 m; was
+the stop distance), so a 0.9 m stop does not leave the drone cornered in
+a room. "Appeared" and "came inside" now need the reading to have been
+0.1 m beyond the threshold, so a still wall whose reading jitters around
+1.2 m or 0.9 m does not start escapes. `mif.version` = 11.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin

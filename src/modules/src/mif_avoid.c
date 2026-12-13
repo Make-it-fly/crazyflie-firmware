@@ -33,9 +33,10 @@
 #define READING_STALE_MS 500
 
 // ---- Parameters (group mifAvoid) ----
-static float stopDist = 0.3f;        // [m] 0: no stop
+static float stopDist = 0.9f;        // [m] 0: no stop
 static uint8_t escapeOn = 1;
-static float triggerDist = 0.4f;     // [m]
+static float triggerDist = 1.2f;     // [m]
+static float clearDist = 0.3f;       // [m] free beyond the end of a leg
 static float approachSpeed = 0.15f;  // [m/s] the object's own speed
 static float legLen = 0.2f;          // [m]
 static float leash = 0.5f;           // [m] from where the escape started
@@ -161,7 +162,7 @@ static bool clearFor(int sensor)
   if (r <= 0.0f) {
     return false;  // no deck
   }
-  return r > MAX_RANGE || r >= legLen + stopDist;
+  return r > MAX_RANGE || r >= legLen + clearDist;
 }
 
 static bool insideLimits(v3_t p)
@@ -347,8 +348,10 @@ static int detectApproach(const state_t *state)
     float own = dot(vel, worldDir(i, state->attitude.yaw));
     bool drifting = own > 0.1f;  // the drone itself moves toward it
     bool wasNothing = prev < 0.0f;
-    bool appeared = r < triggerDist && (wasNothing || prev >= triggerDist);
-    bool cameInside = r < stopDist && (wasNothing || prev >= stopDist);
+    // 0.1 m of hysteresis: a still wall whose reading jitters around a
+    // threshold does not count as coming.
+    bool appeared = r < triggerDist && (wasNothing || prev >= triggerDist + 0.1f);
+    bool cameInside = r < stopDist && (wasNothing || prev >= stopDist + 0.1f);
     if (!drifting && (appeared || cameInside)) {
       approaching[i] = 2;
     } else if (prev > 0.0f && dt > 0.02f && dt < 0.5f) {
@@ -558,7 +561,7 @@ void mifAvoidUpdateSetpoint(setpoint_t *setpoint, const state_t *state,
     bool blocked = false;
     if (legSensor != LEG_DOWN) {
       float r = obstacleAt(legSensor);
-      blocked = r >= 0.0f && r < stopDist;
+      blocked = r >= 0.0f && r < clearDist;
     }
     bool arrived = rem < 0.04f || t > legLen / 0.1f + 1.0f;
 
@@ -659,7 +662,7 @@ LOG_GROUP_STOP(mifAvoid)
  */
 PARAM_GROUP_START(mifAvoid)
 /**
- * @brief Closest a setpoint may bring the drone to an obstacle [m] (0: no stop; default 0.3)
+ * @brief Closest a setpoint may bring the drone to an obstacle [m] (0: no stop; default 0.9)
  */
 PARAM_ADD(PARAM_FLOAT, stop, &stopDist)
 /**
@@ -671,9 +674,13 @@ PARAM_ADD(PARAM_UINT8, escape, &escapeOn)
  */
 PARAM_ADD(PARAM_UINT8, offBlocks, &offBlocks)
 /**
- * @brief An object closer than this starts an escape [m] (default 0.4)
+ * @brief An object closer than this starts an escape [m] (default 1.2)
  */
 PARAM_ADD(PARAM_FLOAT, trigger, &triggerDist)
+/**
+ * @brief An escape leg needs this much free space beyond its end, and stops when something is closer [m] (default 0.3)
+ */
+PARAM_ADD(PARAM_FLOAT, clear, &clearDist)
 /**
  * @brief The object's own speed toward the drone that starts an escape [m/s] (default 0.15)
  */
