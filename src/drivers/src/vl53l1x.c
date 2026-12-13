@@ -97,10 +97,8 @@ static bool vl53l1xProbe(VL53L1_Dev_t *pdev)
       && modelId == 0xEA;
 }
 
-bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
+int vl53l1xReinitStep(VL53L1_Dev_t *pdev, uint8_t address)
 {
-  VL53L1_Error status = VL53L1_ERROR_NONE;
-
   pdev->devAddr = address;
   if (!vl53l1xProbe(pdev))
   {
@@ -108,23 +106,32 @@ bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
     if (!vl53l1xProbe(pdev))
     {
       pdev->devAddr = address;
-      return false;
+      return VL53L1X_REINIT_NO_ANSWER;
     }
-    status = vl53l1xSetI2CAddress(pdev, address);
+    vl53l1xSetI2CAddress(pdev, address);
     pdev->devAddr = address;
+    if (!vl53l1xProbe(pdev))
+    {
+      return VL53L1X_REINIT_ADDRESS;
+    }
   }
 
-  if (status == VL53L1_ERROR_NONE)
+  if (VL53L1_DataInit(pdev) != VL53L1_ERROR_NONE)
   {
-    status = VL53L1_DataInit(pdev);
+    return VL53L1X_REINIT_DATA_INIT;
   }
 
-  if (status == VL53L1_ERROR_NONE)
+  if (VL53L1_StaticInit(pdev) != VL53L1_ERROR_NONE)
   {
-    status = VL53L1_StaticInit(pdev);
+    return VL53L1X_REINIT_STATIC_INIT;
   }
 
-  return status == VL53L1_ERROR_NONE;
+  return VL53L1X_REINIT_OK;
+}
+
+bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
+{
+  return vl53l1xReinitStep(pdev, address) == VL53L1X_REINIT_OK;
 }
 
 bool vl53l1xTestConnection(VL53L1_Dev_t* pdev)

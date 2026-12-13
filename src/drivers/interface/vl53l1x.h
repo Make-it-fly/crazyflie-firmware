@@ -55,6 +55,14 @@ bool vl53l1xTestConnection(VL53L1_Dev_t* pdev);
 
 bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address);
 
+// mif: like vl53l1xReinit, saying which step failed.
+#define VL53L1X_REINIT_OK 0
+#define VL53L1X_REINIT_NO_ANSWER 1    // neither at its address nor at 0x29
+#define VL53L1X_REINIT_ADDRESS 2      // found at 0x29, not at its address after the move
+#define VL53L1X_REINIT_DATA_INIT 3
+#define VL53L1X_REINIT_STATIC_INIT 4
+int vl53l1xReinitStep(VL53L1_Dev_t *pdev, uint8_t address);
+
 VL53L1_Error vl53l1xSetI2CAddress(VL53L1_Dev_t* pdev, uint8_t address);
 
 /**

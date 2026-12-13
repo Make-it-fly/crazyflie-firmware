@@ -99,6 +99,24 @@ on every setpoint before the controller.
   escape off), `trigger`, `approach`, `leg`, `leash`, `minDownZ`, `speed`,
   `boxMinX/Y/Z`, `boxMaxX/Y/Z`. `mif.version` = 4.
 
+## mif.5: why a restart fails; a whole-board failure is retried
+
+On the bench (mif.4) every Multi-ranger sensor failed three restarts in a
+row and all five were switched off for good. Now:
+
+- Each failed restart says which step failed (console
+  `RNG: Sensor <n> restart failed: <step>`, log `mifRng.step`): 1 no
+  answer (neither at its address nor at 0x29), 2 address change, 3 data
+  init, 4 static init, 5 start ranging, 6 I/O expander (the Multi-ranger's
+  PCA chip that switches the sensors on did not answer).
+- When the expander does not answer or every Multi-ranger sensor fails,
+  the board as a whole is out: the sensors stay off (and blocked for the
+  stop) but nothing counts against them, and it is retried every 2 s
+  (`Multi-ranger not answering (<step>), retrying every 2 s`, then
+  `Multi-ranger answering again`; log `mifRng.boardFail`). Only a sensor
+  that fails while others come back counts toward being switched off.
+- `mif.version` = 5.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin
