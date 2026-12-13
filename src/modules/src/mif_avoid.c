@@ -40,7 +40,8 @@ static float approachSpeed = 0.15f;  // [m/s] the object's own speed
 static float legLen = 0.2f;          // [m]
 static float leash = 0.5f;           // [m] from where the escape started
 static float minDownZ = 0.4f;        // [m] above the floor after a leg down
-static float escapeSpeed = 0.3f;     // [m/s]
+static float escapeSpeed = 1.0f;     // [m/s] top speed of a leg
+static float brakeAcc = 2.0f;        // [m/s^2] slowing down at a leg's end
 static uint8_t offBlocks = 0;        // a switched-off sensor blocks its way
 static float boxMinX = -100.0f, boxMinY = -100.0f, boxMinZ = -100.0f;
 static float boxMaxX = 100.0f, boxMaxY = 100.0f, boxMaxZ = 100.0f;
@@ -190,6 +191,35 @@ static int sensorToward(v3_t d, float yawDeg)
 static v3_t legDirOf(int sensor, float yawDeg)
 {
   return sensor == LEG_DOWN ? v3(0, 0, -1) : worldDir(sensor, yawDeg);
+}
+
+// A leg is a dash: a velocity command along the leg, as fast as escapeSpeed
+// allows, slowing so that it can stop at the end (brakeAcc), and steering
+// back onto the line.
+static void dashLeg(setpoint_t *sp, v3_t pos)
+{
+  v3_t d = legDirOf(legSensor, holdYaw);
+  v3_t toEnd = sub(legTo, pos);
+  float along = dot(toEnd, d);
+  float rem = along > 0.0f ? along : 0.0f;
+  float v = sqrtf(2.0f * brakeAcc * rem);
+  if (v > escapeSpeed) v = escapeSpeed;
+  v3_t off = sub(toEnd, scale(d, along));
+  v3_t vel = add(scale(d, v), scale(off, 2.0f));
+  sp->mode.x = modeVelocity; sp->mode.y = modeVelocity;
+  sp->velocity.x = vel.x; sp->velocity.y = vel.y;
+  sp->velocity_body = false;
+  if (d.z != 0.0f) {
+    sp->mode.z = modeVelocity;
+    sp->velocity.z = vel.z;
+  } else {
+    sp->mode.z = modeAbs;
+    sp->position.z = legTo.z;
+    sp->velocity.z = 0;
+  }
+  sp->mode.roll = modeDisable; sp->mode.pitch = modeDisable;
+  sp->mode.yaw = modeAbs;
+  sp->attitude.yaw = holdYaw;
 }
 
 static void startLeg(int sensor, v3_t from, float yawDeg)
@@ -521,11 +551,8 @@ void mifAvoidUpdateSetpoint(setpoint_t *setpoint, const state_t *state,
   }
 
   if (avoidState == AVOID_ESCAPING) {
-    float total = legLen / escapeSpeed;
     float t = (now - legStartMs) / 1000.0f;
-    float k = t / total;
-    if (k > 1.0f) k = 1.0f;
-    holdPoint = add(legFrom, scale(sub(legTo, legFrom), k));
+    float rem = dot(sub(legTo, pos), legDirOf(legSensor, holdYaw));
 
     // Something in the way of the leg: stop the leg where we are.
     bool blocked = false;
@@ -533,12 +560,10 @@ void mifAvoidUpdateSetpoint(setpoint_t *setpoint, const state_t *state,
       float r = obstacleAt(legSensor);
       blocked = r >= 0.0f && r < stopDist;
     }
-    bool arrived = k >= 1.0f && (norm(sub(pos, legTo)) < 0.07f || t > total + 1.5f);
+    bool arrived = rem < 0.04f || t > legLen / 0.1f + 1.0f;
 
     if (blocked || arrived) {
-      if (blocked) {
-        holdPoint = pos;
-      }
+      holdPoint = blocked ? pos : legTo;
       legsDone++;
       int next = NO_SENSOR;
       if (!blocked && sideSensor != NO_SENSOR && legSensor != sideSensor) {
@@ -562,7 +587,11 @@ void mifAvoidUpdateSetpoint(setpoint_t *setpoint, const state_t *state,
         DEBUG_PRINT("Escape cornered after %d legs, holding\n", legsDone);
       }
     }
-    holdAt(setpoint, holdPoint);
+    if (avoidState == AVOID_ESCAPING) {
+      dashLeg(setpoint, pos);
+    } else {
+      holdAt(setpoint, translating ? newHold : holdPoint);
+    }
     blockedMask = 0;
     return;
   }
@@ -662,9 +691,13 @@ PARAM_ADD(PARAM_FLOAT, leash, &leash)
  */
 PARAM_ADD(PARAM_FLOAT, minDownZ, &minDownZ)
 /**
- * @brief Escape speed [m/s] (default 0.3)
+ * @brief Top speed of an escape leg [m/s] (default 1.0)
  */
 PARAM_ADD(PARAM_FLOAT, speed, &escapeSpeed)
+/**
+ * @brief Slowing down at the end of a leg [m/s^2] (default 2.0)
+ */
+PARAM_ADD(PARAM_FLOAT, brake, &brakeAcc)
 /**
  * @brief The box an escape stays in [m], in the estimate's frame (default +/-100)
  */

@@ -56,6 +56,9 @@ static uint16_t filterMask = 1 << VL53L1_RANGESTATUS_RANGE_VALID;
 // mif: give up on a sensor after this long (all five range in parallel).
 #define MR_MEASUREMENT_TIMEOUT_MS 200
 // mif: reported for a sensor that is switched off (same as "no target").
+// mif: reading period and the measured cycle.
+static uint16_t mrPeriodMs = 50;
+static uint16_t mrCycleMs;
 #define MR_RANGE_NONE 32767
 
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devFront;
@@ -185,15 +188,23 @@ static void mrTask(void *param)
     rangerUnlock();
 
     TickType_t lastWakeTime = xTaskGetTickCount();
+    TickType_t lastCycle = lastWakeTime;
 
     while (1)
     {
-        vTaskDelayUntil(&lastWakeTime, M2T(100));
+        // mif: period is a parameter (default 50 ms, Bitcraze 100 ms). A
+        // sensor that is not ready yet is waited for, so the real cycle is
+        // never shorter than the sensors allow: see multiranger.cycleMs.
+        uint16_t period = mrPeriodMs < 20 ? 20 : mrPeriodMs;
+        vTaskDelayUntil(&lastWakeTime, M2T(period));
         // mif: after a recovery the cycle may have overrun; do not catch up.
-        if ((int32_t)(xTaskGetTickCount() - lastWakeTime) > M2T(100))
+        if ((int32_t)(xTaskGetTickCount() - lastWakeTime) > M2T(period))
         {
             lastWakeTime = xTaskGetTickCount();
         }
+        TickType_t nowTick = xTaskGetTickCount();
+        mrCycleMs = T2M(nowTick - lastCycle);
+        lastCycle = nowTick;
         rangeSet(rangeFront, mrGetMeasurementAndRestart(&devFront, RANGER_FRONT) / 1000.0f);
         rangeSet(rangeBack, mrGetMeasurementAndRestart(&devBack, RANGER_BACK) / 1000.0f);
         rangeSet(rangeUp, mrGetMeasurementAndRestart(&devUp, RANGER_UP) / 1000.0f);
@@ -282,10 +293,21 @@ PARAM_ADD_CORE(PARAM_UINT8 | PARAM_RONLY, bcMultiranger, &isInit)
 
 PARAM_GROUP_STOP(deck)
 
+LOG_GROUP_START(multiranger)
+/**
+ * @brief mif: time between the last two readings [ms]
+ */
+LOG_ADD(LOG_UINT16, cycleMs, &mrCycleMs)
+LOG_GROUP_STOP(multiranger)
+
 PARAM_GROUP_START(multiranger)
 /**
  * @brief Filter mask determining which range measurements is to be let through based on the range status of the VL53L1 chip
  */
 PARAM_ADD(PARAM_UINT16, filterMask, &filterMask)
+/**
+ * @brief mif: time between readings [ms] (default 50; Bitcraze 100; at least 20)
+ */
+PARAM_ADD(PARAM_UINT16, periodMs, &mrPeriodMs)
 
 PARAM_GROUP_STOP(multiranger)

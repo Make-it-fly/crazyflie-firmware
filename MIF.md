@@ -158,6 +158,22 @@ did not start one: 1 escape off, 2 the drone moves, 3 the command moves
 it, 4 the command is not position or velocity (altitude hold), 5 no
 Multi-ranger, 6 cornered. `mif.version` = 9.
 
+## mif.10: fast escape legs; Multi-ranger at 20 Hz
+
+On the bench the escape was too slow to see: a leg moved a position
+setpoint at 0.3 m/s and the drone trailed it. A leg is now a dash: a
+velocity command along the leg up to `mifAvoid.speed` (default 1.0 m/s),
+slowing so it can stop at the leg's end (`mifAvoid.brake`, default
+2.0 m/s^2), steering back onto the line; at the end the drone holds the
+leg's end point. In the host simulation a 20 cm back + 20 cm side escape
+now takes 0.7 s (was 1.8 s).
+
+The Multi-ranger is read every 50 ms (was 100 ms; parameter
+`multiranger.periodMs`, at least 20), so an object is seen up to 50 ms
+sooner. A sensor that is not ready yet is waited for, so the cycle is
+never shorter than the sensors allow; `multiranger.cycleMs` logs the
+real cycle. `mif.version` = 10.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin
