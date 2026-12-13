@@ -52,6 +52,10 @@ void rangerRecover(rangerId_t cause);
 // True when the sensor is switched off (failed, or never came up).
 bool rangerIsOff(rangerId_t id);
 
+// True when the sensor is registered and switched off (false when it is
+// not fitted at all).
+bool rangerIsSwitchedOff(rangerId_t id);
+
 // True when the sensor is off but has tries left (it is retried by a
 // recovery, at most every 500 ms).
 bool rangerMayRetry(rangerId_t id);

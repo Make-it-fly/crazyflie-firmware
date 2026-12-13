@@ -68,6 +68,37 @@ reads only `range.*`. Check `mifRng.off` before relying on that direction.
 - Boot time after XSHUT in a recovery 2 -> 10 ms.
 - `mif.version` = 3.
 
+## mif.4: obstacle stop and escape (Multi-ranger)
+
+Module `src/modules/src/mif_avoid.c`, called in the stabilizer loop right
+after Bitcraze's collision avoidance (which only avoids other Crazyflies),
+on every setpoint before the controller.
+
+- Stop: no setpoint (position or velocity) brings the drone closer than
+  `mifAvoid.stop` (0.3 m) to what a Multi-ranger sensor sees (front, back,
+  left, right, up); velocity slows over the last 0.3 m. A switched-off
+  sensor counts as blocked. Other directions stay free; it is not pushed
+  away. Not downward (landing).
+- Escape: while hovering, an object closer than `trigger` (0.4 m) coming
+  faster than `approach` (0.15 m/s, its own speed: the drone's speed is
+  taken out), in two readings in a row, makes it move in legs of `leg`
+  (0.2 m) at `speed` (0.3 m/s): back + right (seen from the object), else
+  back + left (the one ending nearer the box middle when both are free),
+  else back, else up, else down (staying `minDownZ`, 0.4 m, above the
+  floor). A leg needs its sensor working and leg + stop free. While the
+  object still faces the drone (its edge not cleared) it slides on to the
+  same side. Never past `leash` (0.5 m) from where it started (kept while
+  the app still holds its old point) or outside `boxMin`/`boxMax`; at most
+  6 legs. No free way: holds (cornered). The app's setpoints are ignored
+  during the escape and 1 s after; then a setpoint still at the app's old
+  hold point is moved to the new one.
+- Log `mifAvoid.state` (0 idle, 1 escaping, 2 holding, 3 cornered),
+  `escapes`, `cornered`, `blocked` (bits front, back, left, right, up),
+  `holdX/Y/Z`. Console: `AVOID: Object coming from sensor <n> ...`.
+- Params `mifAvoid.stop` (0 turns the stop off), `escape` (0 turns the
+  escape off), `trigger`, `approach`, `leg`, `leash`, `minDownZ`, `speed`,
+  `boxMinX/Y/Z`, `boxMaxX/Y/Z`. `mif.version` = 4.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin

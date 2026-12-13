@@ -47,6 +47,7 @@
 #include "controller.h"
 #include "power_distribution.h"
 #include "collision_avoidance.h"
+#include "mif_avoid.h"
 #include "health.h"
 #include "supervisor.h"
 
@@ -348,6 +349,9 @@ static void stabilizerTask(void* param)
 
       // Let the collision avoidance module modify the setpoint, if needed
       collisionAvoidanceUpdateSetpoint(&setpoint, &sensorData, &state, stabilizerStep);
+
+      // mif: obstacle stop and escape with the Multi-ranger
+      mifAvoidUpdateSetpoint(&setpoint, &state, stabilizerStep);
 
       // Critical for safety, be careful if you modify this code!
       // Let the supervisor modify the setpoint to handle exceptional conditions
