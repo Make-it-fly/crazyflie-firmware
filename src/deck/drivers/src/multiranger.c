@@ -31,6 +31,7 @@
 #include "log.h"
 #include "pca95x4.h"
 #include "vl53l1x.h"
+#include "ranger_recovery.h"
 #include "range.h"
 #include "static_mem.h"
 
@@ -52,13 +53,23 @@ static uint16_t filterMask = 1 << VL53L1_RANGESTATUS_RANGE_VALID;
 #define MR_PIN_LEFT PCA95X4_P6
 #define MR_PIN_RIGHT PCA95X4_P2
 
+// mif: give up on a sensor after this long (all five range in parallel).
+#define MR_MEASUREMENT_TIMEOUT_MS 200
+// mif: reported for a sensor that is switched off (same as "no target").
+#define MR_RANGE_NONE 32767
+
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devFront;
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devBack;
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devUp;
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devLeft;
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t devRight;
 
-static bool mrInitSensor(VL53L1_Dev_t *pdev, uint32_t pca95pin, char *name)
+static bool mrStart(VL53L1_Dev_t *pdev)
+{
+    return VL53L1_StartMeasurement(pdev) == VL53L1_ERROR_NONE;
+}
+
+static bool mrInitSensor(VL53L1_Dev_t *pdev, uint32_t pca95pin, char *name, rangerId_t id)
 {
     bool status;
 
@@ -76,25 +87,43 @@ static bool mrInitSensor(VL53L1_Dev_t *pdev, uint32_t pca95pin, char *name)
     {
         DEBUG_PRINT("Init %s sensor [FAIL]\n", name);
         status = false;
+        // mif: a failed sensor may still sit at the default address, where
+        // the next sensor would collide with it: switch it off.
+        pca95x4ClearOutput(PCA95X4_DEFAULT_ADDRESS, pca95pin);
     }
 
+    rangerRegister(id, pdev, pca95pin, mrStart, status);
     return status;
 }
 
-static uint16_t mrGetMeasurementAndRestart(VL53L1_Dev_t *dev)
+static uint16_t mrGetMeasurementAndRestart(VL53L1_Dev_t *dev, rangerId_t id)
 {
     VL53L1_Error status = VL53L1_ERROR_NONE;
     VL53L1_RangingMeasurementData_t rangingData;
-    uint8_t dataReady = 0;
     uint16_t range;
 
-    while (dataReady == 0)
+    // mif: a switched-off sensor reports "no target".
+    if (rangerIsOff(id))
     {
-        status = VL53L1_GetMeasurementDataReady(dev, &dataReady);
-        vTaskDelay(M2T(1));
+        return MR_RANGE_NONE;
     }
 
+    // mif: wait with a time limit; on a timeout bring the sensors back.
+    if (!rangerWaitDataReady(id, dev, MR_MEASUREMENT_TIMEOUT_MS))
+    {
+        rangerRecover(id);
+        return MR_RANGE_NONE;
+    }
+
+    rangerLock();
     status = VL53L1_GetRangingMeasurementData(dev, &rangingData);
+    if (status != VL53L1_ERROR_NONE)
+    {
+        rangerUnlock();
+        rangerRecover(id);
+        return MR_RANGE_NONE;
+    }
+    rangerGood(id);
 
     if (filterMask & (1 << rangingData.RangeStatus))
     {
@@ -108,6 +137,7 @@ static uint16_t mrGetMeasurementAndRestart(VL53L1_Dev_t *dev)
     VL53L1_StopMeasurement(dev);
     status = VL53L1_StartMeasurement(dev);
     status = status;
+    rangerUnlock();
 
     return range;
 }
@@ -119,6 +149,7 @@ static void mrTask(void *param)
     systemWaitStart();
 
     // Restart all sensors
+    rangerLock();
     status = VL53L1_StopMeasurement(&devFront);
     status = VL53L1_StartMeasurement(&devFront);
     status = VL53L1_StopMeasurement(&devBack);
@@ -130,17 +161,23 @@ static void mrTask(void *param)
     status = VL53L1_StopMeasurement(&devRight);
     status = VL53L1_StartMeasurement(&devRight);
     status = status;
+    rangerUnlock();
 
     TickType_t lastWakeTime = xTaskGetTickCount();
 
     while (1)
     {
         vTaskDelayUntil(&lastWakeTime, M2T(100));
-        rangeSet(rangeFront, mrGetMeasurementAndRestart(&devFront) / 1000.0f);
-        rangeSet(rangeBack, mrGetMeasurementAndRestart(&devBack) / 1000.0f);
-        rangeSet(rangeUp, mrGetMeasurementAndRestart(&devUp) / 1000.0f);
-        rangeSet(rangeLeft, mrGetMeasurementAndRestart(&devLeft) / 1000.0f);
-        rangeSet(rangeRight, mrGetMeasurementAndRestart(&devRight) / 1000.0f);
+        // mif: after a recovery the cycle may have overrun; do not catch up.
+        if ((int32_t)(xTaskGetTickCount() - lastWakeTime) > M2T(100))
+        {
+            lastWakeTime = xTaskGetTickCount();
+        }
+        rangeSet(rangeFront, mrGetMeasurementAndRestart(&devFront, RANGER_FRONT) / 1000.0f);
+        rangeSet(rangeBack, mrGetMeasurementAndRestart(&devBack, RANGER_BACK) / 1000.0f);
+        rangeSet(rangeUp, mrGetMeasurementAndRestart(&devUp, RANGER_UP) / 1000.0f);
+        rangeSet(rangeLeft, mrGetMeasurementAndRestart(&devLeft, RANGER_LEFT) / 1000.0f);
+        rangeSet(rangeRight, mrGetMeasurementAndRestart(&devRight, RANGER_RIGHT) / 1000.0f);
     }
 }
 
@@ -182,11 +219,11 @@ static bool mrTest()
 
     isPassed = isInit;
 
-    isPassed &= mrInitSensor(&devFront, MR_PIN_FRONT, "front");
-    isPassed &= mrInitSensor(&devBack, MR_PIN_BACK, "back");
-    isPassed &= mrInitSensor(&devUp, MR_PIN_UP, "up");
-    isPassed &= mrInitSensor(&devLeft, MR_PIN_LEFT, "left");
-    isPassed &= mrInitSensor(&devRight, MR_PIN_RIGHT, "right");
+    isPassed &= mrInitSensor(&devFront, MR_PIN_FRONT, "front", RANGER_FRONT);
+    isPassed &= mrInitSensor(&devBack, MR_PIN_BACK, "back", RANGER_BACK);
+    isPassed &= mrInitSensor(&devUp, MR_PIN_UP, "up", RANGER_UP);
+    isPassed &= mrInitSensor(&devLeft, MR_PIN_LEFT, "left", RANGER_LEFT);
+    isPassed &= mrInitSensor(&devRight, MR_PIN_RIGHT, "right", RANGER_RIGHT);
 
     isTested = true;
 

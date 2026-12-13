@@ -41,6 +41,7 @@
 #include "i2cdev.h"
 #include "zranger2.h"
 #include "vl53l1x.h"
+#include "ranger_recovery.h"
 
 #include "cf_math.h"
 
@@ -53,33 +54,48 @@ static float expCoeff;
 
 #define RANGE_OUTLIER_LIMIT 5000 // the measured range is in [mm]
 
+// mif: a measurement takes about 25 ms; give up after this long.
+#define MEASUREMENT_TIMEOUT_MS 100
+
 static uint16_t range_last = 0;
 
 static bool isInit;
 
 NO_DMA_CCM_SAFE_ZERO_INIT static VL53L1_Dev_t dev;
 
-static uint16_t zRanger2GetMeasurementAndRestart(VL53L1_Dev_t *dev)
+// mif: returns false (and no range) when the sensor gave nothing in time
+// or the reading failed; the caller then starts a recovery.
+static bool zRanger2GetMeasurementAndRestart(VL53L1_Dev_t *dev, uint16_t *range)
 {
     VL53L1_Error status = VL53L1_ERROR_NONE;
     VL53L1_RangingMeasurementData_t rangingData;
-    uint8_t dataReady = 0;
-    uint16_t range;
 
-    while (dataReady == 0)
+    if (!rangerWaitDataReady(RANGER_DOWN, dev, MEASUREMENT_TIMEOUT_MS))
     {
-        status = VL53L1_GetMeasurementDataReady(dev, &dataReady);
-        vTaskDelay(M2T(1));
+        return false;
     }
 
+    rangerLock();
     status = VL53L1_GetRangingMeasurementData(dev, &rangingData);
-    range = rangingData.RangeMilliMeter;
-
     VL53L1_StopMeasurement(dev);
-    status = VL53L1_StartMeasurement(dev);
-    status = status;
+    VL53L1_Error restart = VL53L1_StartMeasurement(dev);
+    rangerUnlock();
 
-    return range;
+    if (status != VL53L1_ERROR_NONE || restart != VL53L1_ERROR_NONE)
+    {
+        return false;
+    }
+
+    *range = rangingData.RangeMilliMeter;
+    return true;
+}
+
+static bool zRanger2Start(VL53L1_Dev_t *dev)
+{
+    VL53L1_StopMeasurement(dev);
+    return VL53L1_SetDistanceMode(dev, VL53L1_DISTANCEMODE_MEDIUM) == VL53L1_ERROR_NONE
+        && VL53L1_SetMeasurementTimingBudgetMicroSeconds(dev, 25000) == VL53L1_ERROR_NONE
+        && VL53L1_StartMeasurement(dev) == VL53L1_ERROR_NONE;
 }
 
 void zRanger2Init(DeckInfo* info)
@@ -90,6 +106,7 @@ void zRanger2Init(DeckInfo* info)
   if (vl53l1xInit(&dev, I2C1_DEV))
   {
       DEBUG_PRINT("Z-down sensor [OK]\n");
+      rangerRegister(RANGER_DOWN, &dev, 0, zRanger2Start, true);
   }
   else
   {
@@ -120,18 +137,26 @@ void zRanger2Task(void* arg)
   systemWaitStart();
 
   // Restart sensor
-  VL53L1_StopMeasurement(&dev);
-  VL53L1_SetDistanceMode(&dev, VL53L1_DISTANCEMODE_MEDIUM);
-  VL53L1_SetMeasurementTimingBudgetMicroSeconds(&dev, 25000);
-
-  VL53L1_StartMeasurement(&dev);
+  rangerLock();
+  zRanger2Start(&dev);
+  rangerUnlock();
 
   lastWakeTime = xTaskGetTickCount();
 
   while (1) {
     vTaskDelayUntil(&lastWakeTime, M2T(25));
 
-    range_last = zRanger2GetMeasurementAndRestart(&dev);
+    uint16_t range;
+    if (!zRanger2GetMeasurementAndRestart(&dev, &range))
+    {
+      // mif: no reading in time. Nothing goes to the estimator (it falls
+      // back on the barometer), the sensors are brought back.
+      rangerRecover(RANGER_DOWN);
+      lastWakeTime = xTaskGetTickCount();
+      continue;
+    }
+    rangerGood(RANGER_DOWN);
+    range_last = range;
     rangeSet(rangeDown, range_last / 1000.0f);
 
     // check if range is feasible and push into the estimator

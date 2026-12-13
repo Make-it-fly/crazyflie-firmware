@@ -84,6 +84,40 @@ bool vl53l1xInit(VL53L1_Dev_t *pdev, I2C_Dev *I2Cx)
   return status == VL53L1_ERROR_NONE;
 }
 
+/* mif: bring a sensor that already has an address back to a known state,
+ * without taking a new address. The sensor answers either at its own
+ * address (still alive) or at the default one (it was reset or powered
+ * up again); in the second case it is moved back to its own address. */
+bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
+{
+  VL53L1_Error status = VL53L1_ERROR_NONE;
+
+  pdev->devAddr = address;
+  if (!vl53l1xTestConnection(pdev))
+  {
+    pdev->devAddr = RANGER_DECKS_DEFAULT_ADDRESS;
+    if (!vl53l1xTestConnection(pdev))
+    {
+      pdev->devAddr = address;
+      return false;
+    }
+    status = vl53l1xSetI2CAddress(pdev, address);
+    pdev->devAddr = address;
+  }
+
+  if (status == VL53L1_ERROR_NONE)
+  {
+    status = VL53L1_DataInit(pdev);
+  }
+
+  if (status == VL53L1_ERROR_NONE)
+  {
+    status = VL53L1_StaticInit(pdev);
+  }
+
+  return status == VL53L1_ERROR_NONE;
+}
+
 bool vl53l1xTestConnection(VL53L1_Dev_t* pdev)
 {
   VL53L1_DeviceInfo_t info;

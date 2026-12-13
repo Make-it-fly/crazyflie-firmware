@@ -188,6 +188,61 @@ static const bool useBaroUpdate = false;
 static void kalmanTask(void* parameters);
 static void updateQueuedMeasurements(const uint32_t nowMs, const bool quadIsFlying);
 
+/* mif: barometer height fallback.
+ * With a Flow deck the height comes only from the ToF sensor. When the ToF
+ * stops (a hung or reset sensor), the filter flies on the accelerometer alone
+ * and the height drifts away within seconds. Here, while ToF readings arrive,
+ * the barometer is calibrated against the estimated height; when no ToF has
+ * arrived for mifBaro.staleMs while flying, the barometer holds the height
+ * instead. Nothing changes as long as the ToF works, or without a ToF. */
+static uint8_t mifBaroEnable = 1;
+static float mifBaroStd = 0.7f;          // [m] barometer noise in the fallback
+static uint16_t mifTofStaleMs = 300;     // [ms] no ToF for this long: fall back
+static float mifBaroRefTau = 2.0f;       // [s] calibration time constant
+static bool mifTofSeen = false;
+static uint32_t mifLastTofMs = 0;
+static bool mifBaroRefValid = false;
+static float mifBaroRef = 0.0f;          // barometer ASL at estimated height 0
+static uint32_t mifLastBaroMs = 0;
+static uint8_t mifBaroActive = 0;
+static uint16_t mifBaroUpdates = 0;
+
+static void mifBaroFallback(const float asl, const uint32_t nowMs, const bool quadIsFlying)
+{
+  if (!mifBaroEnable || !mifTofSeen) {
+    mifBaroActive = 0;
+    return;
+  }
+
+  const bool stale = (nowMs - mifLastTofMs) > mifTofStaleMs;
+  const float offset = asl - coreData.S[KC_STATE_Z];
+
+  if (!stale) {
+    float dt = (nowMs - mifLastBaroMs) / 1000.0f;
+    if (!mifBaroRefValid || dt > 1.0f) {
+      mifBaroRef = offset;
+      mifBaroRefValid = true;
+    } else {
+      mifBaroRef += (dt / (mifBaroRefTau + dt)) * (offset - mifBaroRef);
+    }
+    mifBaroActive = 0;
+  } else if (quadIsFlying && mifBaroRefValid) {
+    float h[KC_STATE_DIM] = {0};
+    arm_matrix_instance_f32 H = {1, KC_STATE_DIM, h};
+    h[KC_STATE_Z] = 1;
+    const float meas = asl - mifBaroRef;
+    kalmanCoreScalarUpdate(&coreData, &H, meas - coreData.S[KC_STATE_Z], mifBaroStd);
+    if (!mifBaroActive) {
+      DEBUG_PRINT("No height sensor reading, holding height on the barometer\n");
+    }
+    mifBaroActive = 1;
+    mifBaroUpdates++;
+  } else {
+    mifBaroActive = 0;
+  }
+  mifLastBaroMs = nowMs;
+}
+
 STATIC_MEM_TASK_ALLOC_STACK_NO_DMA_CCM_SAFE(kalmanTask, KALMAN_TASK_STACKSIZE);
 
 // --------------------------------------------------
@@ -334,6 +389,8 @@ static void updateQueuedMeasurements(const uint32_t nowMs, const bool quadIsFlyi
         break;
       case MeasurementTypeTOF:
         kalmanCoreUpdateWithTof(&coreData, &m.data.tof);
+        mifTofSeen = true;
+        mifLastTofMs = nowMs;
         break;
       case MeasurementTypeAbsoluteHeight:
         kalmanCoreUpdateWithAbsoluteHeight(&coreData, &m.data.height);
@@ -358,6 +415,8 @@ static void updateQueuedMeasurements(const uint32_t nowMs, const bool quadIsFlyi
       case MeasurementTypeBarometer:
         if (useBaroUpdate) {
           kalmanCoreUpdateWithBaro(&coreData, &coreParams, m.data.barometer.baro.asl, quadIsFlying);
+        } else {
+          mifBaroFallback(m.data.barometer.baro.asl, nowMs, quadIsFlying);
         }
         break;
       default:
@@ -522,6 +581,24 @@ LOG_GROUP_START(kalman)
   STATS_CNT_RATE_LOG_ADD(rtFinal, &finalizeCounter)
 LOG_GROUP_STOP(kalman)
 
+/**
+ * Make-it-fly barometer height fallback.
+ */
+LOG_GROUP_START(mifBaro)
+/**
+ * @brief 1 while the barometer holds the height (no ToF reading)
+ */
+LOG_ADD(LOG_UINT8, active, &mifBaroActive)
+/**
+ * @brief Number of barometer height updates made in the fallback
+ */
+LOG_ADD(LOG_UINT16, updates, &mifBaroUpdates)
+/**
+ * @brief Barometer altitude at estimated height 0 [m]
+ */
+LOG_ADD(LOG_FLOAT, ref, &mifBaroRef)
+LOG_GROUP_STOP(mifBaro)
+
 LOG_GROUP_START(outlierf)
   LOG_ADD(LOG_INT32, lhWin, &sweepOutlierFilterState.openingWindowMs)
 LOG_GROUP_STOP(outlierf)
@@ -530,6 +607,24 @@ LOG_GROUP_STOP(outlierf)
  * Tuning parameters for the Extended Kalman Filter (EKF)
  *     estimator
  */
+/**
+ * Make-it-fly barometer height fallback.
+ */
+PARAM_GROUP_START(mifBaro)
+/**
+ * @brief Nonzero to hold the height on the barometer when the ToF stops (default 1)
+ */
+PARAM_ADD(PARAM_UINT8, enable, &mifBaroEnable)
+/**
+ * @brief Barometer noise in the fallback [m] (default 0.7)
+ */
+PARAM_ADD(PARAM_FLOAT, std, &mifBaroStd)
+/**
+ * @brief No ToF reading for this long starts the fallback [ms] (default 300)
+ */
+PARAM_ADD(PARAM_UINT16, staleMs, &mifTofStaleMs)
+PARAM_GROUP_STOP(mifBaro)
+
 PARAM_GROUP_START(kalman)
 /**
  * @brief Reset the kalman estimator
