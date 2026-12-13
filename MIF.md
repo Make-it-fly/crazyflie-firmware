@@ -34,7 +34,7 @@ the Kalman filter loses its height ("State out of bounds", drift, climbing).
 | `mifBaro.staleMs` | 300 ms |
 
 Console messages: `RNG: Sensor <n> timed out, recovering (#<k>)`,
-`RNG: Sensor <n> switched off`, `KALMAN: No height sensor reading, holding height on the barometer`.
+`RNG: Sensor <n> switched off`, `ESTKALMAN: No height sensor reading, holding height on the barometer`.
 
 ## Build
 
