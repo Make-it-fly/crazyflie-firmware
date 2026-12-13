@@ -279,7 +279,11 @@ static void finishEscape(void)
 }
 
 // Tracks the readings; returns a sensor whose object comes toward the
-// drone, or NO_SENSOR.
+// drone, or NO_SENSOR. While the drone is not moving toward it, an object
+// comes when it:
+// - appears within triggerDist (from nothing, or from farther), at once;
+// - comes inside stopDist, however slowly;
+// - closes faster than approachSpeed (its own speed) in two readings.
 static int detectApproach(const state_t *state)
 {
   uint32_t now = nowMs();
@@ -287,31 +291,40 @@ static int detectApproach(const state_t *state)
   int found = NO_SENSOR;
   for (int i = 0; i < N_SENSORS; i++) {
     float r = obstacleAt(i);
-    if (r <= 0.0f) {
-      approaching[i] = 0;
-      lastReading[i] = r;
-      continue;
-    }
-    if (r == lastReading[i]) {
+    float prev = lastReading[i];
+    if (r == prev) {
       if (now - lastReadingMs[i] > READING_STALE_MS) {
         approaching[i] = 0;
       }
       continue;
     }
+    lastReading[i] = r;
     float dt = (now - lastReadingMs[i]) / 1000.0f;
-    if (lastReading[i] > 0.0f && dt > 0.02f && dt < 0.5f) {
+    lastReadingMs[i] = now;
+    if (r <= 0.0f) {
+      // Nothing there (or a switched-off sensor).
+      approaching[i] = 0;
+      continue;
+    }
+    float own = dot(vel, worldDir(i, state->attitude.yaw));
+    bool drifting = own > 0.1f;  // the drone itself moves toward it
+    bool wasNothing = prev < 0.0f;
+    bool appeared = r < triggerDist && (wasNothing || prev >= triggerDist);
+    bool cameInside = r < stopDist && (wasNothing || prev >= stopDist);
+    if (!drifting && (appeared || cameInside)) {
+      approaching[i] = 2;
+    } else if (prev > 0.0f && dt > 0.02f && dt < 0.5f) {
       // The range shrinks by the drone's own speed toward it plus the
       // object's speed toward the drone.
-      float own = dot(vel, worldDir(i, state->attitude.yaw));
-      float objectSpeed = -(r - lastReading[i]) / dt - own;
+      float objectSpeed = -(r - prev) / dt - own;
       if (r < triggerDist && objectSpeed > approachSpeed) {
         if (approaching[i] < 255) approaching[i]++;
       } else {
         approaching[i] = 0;
       }
+    } else {
+      approaching[i] = 0;
     }
-    lastReading[i] = r;
-    lastReadingMs[i] = now;
     if (approaching[i] >= 2 && found == NO_SENSOR) {
       found = i;
     }
@@ -408,6 +421,13 @@ static void reset(void)
 {
   if (avoidState != AVOID_IDLE) {
     setState(AVOID_IDLE);
+  }
+  // On the ground the readings are the starting point: what is already
+  // close at take-off (a wall) did not come toward the drone.
+  for (int i = 0; i < N_SENSORS; i++) {
+    lastReading[i] = obstacleAt(i);
+    lastReadingMs[i] = nowMs();
+    approaching[i] = 0;
   }
   threat = NO_SENSOR;
   translating = false;

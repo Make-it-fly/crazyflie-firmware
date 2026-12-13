@@ -117,6 +117,16 @@ row and all five were switched off for good. Now:
   that fails while others come back counts toward being switched off.
 - `mif.version` = 5.
 
+## mif.6: the escape reacts to a hand that appears or creeps in
+
+On the bench a hand jumped from "nothing there" to 0.3 m in one reading
+and then crept to 0.2 m: no escape (it needed two readings closing faster
+than 0.15 m/s). Now, while the drone does not move toward it (under
+0.1 m/s), an escape also starts when an object appears within `trigger`
+(from nothing or from farther) or comes inside `stop`, however slowly.
+The readings on the ground are the starting point (a wall already there
+at take-off did not come). `mif.version` = 6.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin
