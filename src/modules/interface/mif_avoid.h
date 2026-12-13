@@ -5,7 +5,8 @@
  * Every setpoint passes through here before the controller:
  * - Stop: no setpoint moves the drone closer than mifAvoid.stop to an
  *   obstacle a Multi-ranger sensor sees (front, back, left, right, up); a
- *   sensor the firmware switched off counts as blocked. Other directions
+ *   sensor the firmware switched off sees nothing (with mifAvoid.offBlocks
+ *   it blocks). Other directions
  *   stay free; the drone is not pushed away.
  * - Escape: while the drone hovers, an object coming toward it (closer than
  *   mifAvoid.trigger and closing faster than mifAvoid.approach) makes it

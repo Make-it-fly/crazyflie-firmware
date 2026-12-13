@@ -41,6 +41,7 @@ static float legLen = 0.2f;          // [m]
 static float leash = 0.5f;           // [m] from where the escape started
 static float minDownZ = 0.4f;        // [m] above the floor after a leg down
 static float escapeSpeed = 0.3f;     // [m/s]
+static uint8_t offBlocks = 0;        // a switched-off sensor blocks its way
 static float boxMinX = -100.0f, boxMinY = -100.0f, boxMinZ = -100.0f;
 static float boxMaxX = 100.0f, boxMaxY = 100.0f, boxMaxZ = 100.0f;
 
@@ -124,12 +125,13 @@ static bool switchedOff(int sensor)
   return rangerIsSwitchedOff(rangerOf[sensor]);
 }
 
-// Distance to an obstacle the sensor sees (m), 0 for a switched-off sensor
-// (blocked), or a negative value when it sees nothing.
+// Distance to an obstacle the sensor sees (m), or a negative value when it
+// sees nothing. A switched-off sensor sees nothing (that way stays free),
+// or with mifAvoid.offBlocks is an obstacle at 0 (blocked).
 static float obstacleAt(int sensor)
 {
   if (switchedOff(sensor)) {
-    return 0.0f;
+    return offBlocks ? 0.0f : -1.0f;
   }
   float r = rangeGet((rangeDirection_t)sensor);
   if (r <= 0.0f || r > MAX_RANGE) {
@@ -608,6 +610,10 @@ PARAM_ADD(PARAM_FLOAT, stop, &stopDist)
  * @brief Nonzero to move away from an object coming toward the hovering drone (default 1)
  */
 PARAM_ADD(PARAM_UINT8, escape, &escapeOn)
+/**
+ * @brief Nonzero: a sensor the firmware switched off blocks its direction (default 0: that way stays free)
+ */
+PARAM_ADD(PARAM_UINT8, offBlocks, &offBlocks)
 /**
  * @brief An object closer than this starts an escape [m] (default 0.4)
  */

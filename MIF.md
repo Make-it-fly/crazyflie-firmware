@@ -77,7 +77,7 @@ on every setpoint before the controller.
 - Stop: no setpoint (position or velocity) brings the drone closer than
   `mifAvoid.stop` (0.3 m) to what a Multi-ranger sensor sees (front, back,
   left, right, up); velocity slows over the last 0.3 m. A switched-off
-  sensor counts as blocked. Other directions stay free; it is not pushed
+  sensor sees nothing since mif.8 (`offBlocks`: blocked). Other directions stay free; it is not pushed
   away. Not downward (landing).
 - Escape: while hovering, an object closer than `trigger` (0.4 m) coming
   faster than `approach` (0.15 m/s, its own speed: the drone's speed is
@@ -137,6 +137,14 @@ The restart of a Multi-ranger sensor now does exactly what start-up
 does (write the address, then data and static init); only when that
 write is refused does it look for the sensor at its own address.
 `mif.version` = 7.
+
+## mif.8: a switched-off sensor no longer blocks
+
+Owner decision (2026-12-13): with a sensor switched off (the front, often)
+the drone must still fly that way. The stop now treats a switched-off
+sensor as seeing nothing; `mifAvoid.offBlocks` = 1 brings back the
+blocking. The escape still never moves toward a side it cannot see.
+`mif.version` = 8.
 
 ## Build
 
