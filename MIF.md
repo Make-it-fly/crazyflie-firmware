@@ -36,12 +36,31 @@ the Kalman filter loses its height ("State out of bounds", drift, climbing).
 Console messages: `RNG: Sensor <n> timed out, recovering (#<k>)`,
 `RNG: Sensor <n> switched off`, `ESTKALMAN: No height sensor reading, holding height on the barometer`.
 
+## mif.2: a failed Multi-ranger sensor no longer stops the drone
+
+The stock firmware gives a Multi-ranger sensor one try at start-up (2 ms
+boot time). If it fails, the deck test fails and the drone does not start
+at all (`SYS: deck [FAIL]`).
+
+- A sensor that fails gets up to 3 more tries, each with a power cycle and a
+  longer boot time (20, 30, 40 ms), at the same address.
+- A sensor that still fails is switched off (bit set in `mifRng.off`,
+  reports 32.767 m = "no target") and the drone starts. The deck test fails
+  only when none of the five sensors works.
+- `mif.version` = 2.
+
+Console: `MR: Init front sensor, try 2 [OK]`, or
+`MR: Init front sensor [FAIL], switched off` and `MR: 4 of 5 sensors working, see mifRng.off`.
+
+Note: a switched-off sensor looks like "nothing there" to software that
+reads only `range.*`. Check `mifRng.off` before relying on that direction.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin
 
 ## Flash and roll back
 
-cfclient: Connect > Bootloader, choose the `crazyflie-2026.08+mif.1.zip`
+cfclient: Connect > Bootloader, choose the `crazyflie-2026.08+mif.<n>.zip`
 (only the STM32 firmware; the nRF51 firmware stays as it is), Program.
 Roll back: flash the official `2026.08` release zip the same way.

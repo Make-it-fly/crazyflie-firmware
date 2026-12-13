@@ -69,6 +69,9 @@ static bool mrStart(VL53L1_Dev_t *pdev)
     return VL53L1_StartMeasurement(pdev) == VL53L1_ERROR_NONE;
 }
 
+// mif: how often a sensor is tried at start-up before it is switched off.
+#define MR_INIT_ATTEMPTS 4
+
 static bool mrInitSensor(VL53L1_Dev_t *pdev, uint32_t pca95pin, char *name, rangerId_t id)
 {
     bool status;
@@ -77,19 +80,32 @@ static bool mrInitSensor(VL53L1_Dev_t *pdev, uint32_t pca95pin, char *name, rang
     pca95x4SetOutput(PCA95X4_DEFAULT_ADDRESS, pca95pin);
     // Let VL53 boot
     vTaskDelay(M2T(2));
-    // Init VL53
-    if (vl53l1xInit(pdev, I2C1_DEV))
+    // Init VL53 (takes the sensor's own address)
+    status = vl53l1xInit(pdev, I2C1_DEV);
+
+    // mif: retry with a power cycle and a longer boot time, at the same
+    // address (the stock driver gave up after one try and the deck test
+    // then stopped the whole drone from starting).
+    for (int attempt = 2; !status && attempt <= MR_INIT_ATTEMPTS; attempt++)
+    {
+        pca95x4ClearOutput(PCA95X4_DEFAULT_ADDRESS, pca95pin);
+        vTaskDelay(M2T(10));
+        pca95x4SetOutput(PCA95X4_DEFAULT_ADDRESS, pca95pin);
+        vTaskDelay(M2T(10 * attempt));
+        status = vl53l1xReinit(pdev, pdev->devAddr);
+        DEBUG_PRINT("Init %s sensor, try %d [%s]\n", name, attempt, status ? "OK" : "FAIL");
+    }
+
+    if (status)
     {
         DEBUG_PRINT("Init %s sensor [OK]\n", name);
-        status = true;
     }
     else
     {
-        DEBUG_PRINT("Init %s sensor [FAIL]\n", name);
-        status = false;
         // mif: a failed sensor may still sit at the default address, where
         // the next sensor would collide with it: switch it off.
         pca95x4ClearOutput(PCA95X4_DEFAULT_ADDRESS, pca95pin);
+        DEBUG_PRINT("Init %s sensor [FAIL], switched off\n", name);
     }
 
     rangerRegister(id, pdev, pca95pin, mrStart, status);
@@ -217,13 +233,21 @@ static bool mrTest()
         return isPassed;
     }
 
-    isPassed = isInit;
+    // mif: the deck passes when at least one sensor works. A failed sensor
+    // is switched off (log mifRng.off) instead of stopping the drone from
+    // starting at all.
+    int working = 0;
+    working += mrInitSensor(&devFront, MR_PIN_FRONT, "front", RANGER_FRONT);
+    working += mrInitSensor(&devBack, MR_PIN_BACK, "back", RANGER_BACK);
+    working += mrInitSensor(&devUp, MR_PIN_UP, "up", RANGER_UP);
+    working += mrInitSensor(&devLeft, MR_PIN_LEFT, "left", RANGER_LEFT);
+    working += mrInitSensor(&devRight, MR_PIN_RIGHT, "right", RANGER_RIGHT);
 
-    isPassed &= mrInitSensor(&devFront, MR_PIN_FRONT, "front", RANGER_FRONT);
-    isPassed &= mrInitSensor(&devBack, MR_PIN_BACK, "back", RANGER_BACK);
-    isPassed &= mrInitSensor(&devUp, MR_PIN_UP, "up", RANGER_UP);
-    isPassed &= mrInitSensor(&devLeft, MR_PIN_LEFT, "left", RANGER_LEFT);
-    isPassed &= mrInitSensor(&devRight, MR_PIN_RIGHT, "right", RANGER_RIGHT);
+    if (working < 5)
+    {
+        DEBUG_PRINT("%d of 5 sensors working, see mifRng.off\n", working);
+    }
+    isPassed = isInit && working > 0;
 
     isTested = true;
 

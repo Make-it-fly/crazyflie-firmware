@@ -230,7 +230,7 @@ static logByFunction_t zrAgeLogDef = {
   .acquireUInt16 = zrAge,
 };
 
-static uint8_t mifVersion = 1;
+static uint8_t mifVersion = 2;
 
 /**
  * Make-it-fly range sensor health.
@@ -263,7 +263,7 @@ LOG_GROUP_STOP(mifRng)
  */
 PARAM_GROUP_START(mif)
 /**
- * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback)
+ * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone)
  */
 PARAM_ADD(PARAM_UINT8 | PARAM_RONLY, version, &mifVersion)
 PARAM_GROUP_STOP(mif)
