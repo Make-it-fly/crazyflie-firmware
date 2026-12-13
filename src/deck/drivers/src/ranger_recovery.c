@@ -161,13 +161,15 @@ static const char *stepName(int step)
   }
 }
 
-// 0 when the sensor is back and ranging, else the step that failed.
+// 0 when the sensor is back and ranging, else the step that failed. A
+// sensor just released from XSHUT is set up as at start-up.
 static int bringUp(ranger_t *r)
 {
   if (!r->start) {
     return STEP_START;
   }
-  int step = vl53l1xReinitStep(r->dev, r->address);
+  int step = r->xshutPin ? vl53l1xReinitFreshStep(r->dev, r->address)
+                         : vl53l1xReinitStep(r->dev, r->address);
   if (step != VL53L1X_REINIT_OK) {
     return step;
   }
@@ -317,7 +319,7 @@ static logByFunction_t zrAgeLogDef = {
   .acquireUInt16 = zrAge,
 };
 
-static uint8_t mifVersion = 6;
+static uint8_t mifVersion = 7;
 
 /**
  * Make-it-fly range sensor health.
@@ -358,7 +360,7 @@ LOG_GROUP_STOP(mifRng)
  */
 PARAM_GROUP_START(mif)
 /**
- * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone; 3: sensor presence really checked, switched-off sensors retried; 4: obstacle stop and escape; 5: restart failure steps, a whole-board failure no longer switches sensors off for good; 6: escape also for an object that appears close or comes inside the stop distance)
+ * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone; 3: sensor presence really checked, switched-off sensors retried; 4: obstacle stop and escape; 5: restart failure steps, a whole-board failure no longer switches sensors off for good; 6: escape also for an object that appears close or comes inside the stop distance; 7: Multi-ranger restart as at start-up)
  */
 PARAM_ADD(PARAM_UINT8 | PARAM_RONLY, version, &mifVersion)
 PARAM_GROUP_STOP(mif)

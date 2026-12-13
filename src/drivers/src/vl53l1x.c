@@ -129,6 +129,35 @@ int vl53l1xReinitStep(VL53L1_Dev_t *pdev, uint8_t address)
   return VL53L1X_REINIT_OK;
 }
 
+int vl53l1xReinitFreshStep(VL53L1_Dev_t *pdev, uint8_t address)
+{
+  // As at start-up (vl53l1xInit): a sensor just released from XSHUT is at
+  // the default address; move it without reading first.
+  pdev->devAddr = RANGER_DECKS_DEFAULT_ADDRESS;
+  VL53L1_Error status = vl53l1xSetI2CAddress(pdev, address);
+  pdev->devAddr = address;
+  if (status != VL53L1_ERROR_NONE)
+  {
+    // Not at the default address: maybe it kept its own (not reset).
+    if (!vl53l1xProbe(pdev))
+    {
+      return VL53L1X_REINIT_NO_ANSWER;
+    }
+  }
+
+  if (VL53L1_DataInit(pdev) != VL53L1_ERROR_NONE)
+  {
+    return vl53l1xProbe(pdev) ? VL53L1X_REINIT_DATA_INIT : VL53L1X_REINIT_ADDRESS;
+  }
+
+  if (VL53L1_StaticInit(pdev) != VL53L1_ERROR_NONE)
+  {
+    return VL53L1X_REINIT_STATIC_INIT;
+  }
+
+  return VL53L1X_REINIT_OK;
+}
+
 bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
 {
   return vl53l1xReinitStep(pdev, address) == VL53L1X_REINIT_OK;

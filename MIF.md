@@ -127,6 +127,17 @@ than 0.15 m/s). Now, while the drone does not move toward it (under
 The readings on the ground are the starting point (a wall already there
 at take-off did not come). `mif.version` = 6.
 
+## mif.7: Multi-ranger sensors restarted as at start-up
+
+On the bench (mif.6) every Multi-ranger restart failed with "no answer"
+although the I/O expander answered. Start-up moves a sensor just
+released from XSHUT by writing its new address to 0x29 at once; the
+restart first read the model ID at 0x29 and gave up when that failed.
+The restart of a Multi-ranger sensor now does exactly what start-up
+does (write the address, then data and static init); only when that
+write is refused does it look for the sensor at its own address.
+`mif.version` = 7.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin

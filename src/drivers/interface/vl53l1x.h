@@ -63,6 +63,10 @@ bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address);
 #define VL53L1X_REINIT_STATIC_INIT 4
 int vl53l1xReinitStep(VL53L1_Dev_t *pdev, uint8_t address);
 
+// mif: for a sensor just released from XSHUT, the start-up way: move it from
+// the default address to its own without reading first.
+int vl53l1xReinitFreshStep(VL53L1_Dev_t *pdev, uint8_t address);
+
 VL53L1_Error vl53l1xSetI2CAddress(VL53L1_Dev_t* pdev, uint8_t address);
 
 /**
