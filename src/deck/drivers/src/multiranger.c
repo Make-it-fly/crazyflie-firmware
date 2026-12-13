@@ -118,9 +118,14 @@ static uint16_t mrGetMeasurementAndRestart(VL53L1_Dev_t *dev, rangerId_t id)
     VL53L1_RangingMeasurementData_t rangingData;
     uint16_t range;
 
-    // mif: a switched-off sensor reports "no target".
+    // mif: a switched-off sensor reports "no target"; while it has tries
+    // left, a recovery brings it back.
     if (rangerIsOff(id))
     {
+        if (rangerMayRetry(id))
+        {
+            rangerRecover(id);
+        }
         return MR_RANGE_NONE;
     }
 

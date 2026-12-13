@@ -55,6 +55,19 @@ Console: `MR: Init front sensor, try 2 [OK]`, or
 Note: a switched-off sensor looks like "nothing there" to software that
 reads only `range.*`. Check `mifRng.off` before relying on that direction.
 
+## mif.3: sensor presence really checked; switched-off sensors retried
+
+- mif.1 and mif.2 checked whether a sensor answers with the ST library's
+  `VL53L1_GetDeviceInfo`, which only returns cached data and always
+  succeeds. A Multi-ranger sensor restarted by a recovery (it is then at
+  0x29) was taken to be at its own address, failed its set-up and was
+  switched off; the start-up retries of mif.2 could never succeed. The
+  check now reads the model ID register (0x010F = 0xEA) over I2C.
+- A switched-off sensor with tries left is retried (at most every 500 ms,
+  3 tries); before, it stayed off until some other sensor timed out.
+- Boot time after XSHUT in a recovery 2 -> 10 ms.
+- `mif.version` = 3.
+
 ## Build
 
     make cf2_defconfig && make -j8     # arm-none-eabi-gcc; output build/cf2.bin

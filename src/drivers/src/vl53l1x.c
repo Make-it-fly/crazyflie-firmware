@@ -88,15 +88,24 @@ bool vl53l1xInit(VL53L1_Dev_t *pdev, I2C_Dev *I2Cx)
  * without taking a new address. The sensor answers either at its own
  * address (still alive) or at the default one (it was reset or powered
  * up again); in the second case it is moved back to its own address. */
+/* mif: true when a VL53L1 answers at pdev->devAddr. Reads the model ID
+ * register over I2C (VL53L1_GetDeviceInfo only returns cached data). */
+static bool vl53l1xProbe(VL53L1_Dev_t *pdev)
+{
+  uint8_t modelId = 0;
+  return VL53L1_RdByte(pdev, VL53L1_IDENTIFICATION__MODEL_ID, &modelId) == VL53L1_ERROR_NONE
+      && modelId == 0xEA;
+}
+
 bool vl53l1xReinit(VL53L1_Dev_t *pdev, uint8_t address)
 {
   VL53L1_Error status = VL53L1_ERROR_NONE;
 
   pdev->devAddr = address;
-  if (!vl53l1xTestConnection(pdev))
+  if (!vl53l1xProbe(pdev))
   {
     pdev->devAddr = RANGER_DECKS_DEFAULT_ADDRESS;
-    if (!vl53l1xTestConnection(pdev))
+    if (!vl53l1xProbe(pdev))
     {
       pdev->devAddr = address;
       return false;

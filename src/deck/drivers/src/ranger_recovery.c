@@ -98,6 +98,12 @@ bool rangerIsOff(rangerId_t id)
   return !rangers[id].registered || rangers[id].off;
 }
 
+bool rangerMayRetry(rangerId_t id)
+{
+  return rangers[id].registered && rangers[id].off
+      && rangers[id].failedReinits < MAX_FAILED_REINITS;
+}
+
 void rangerGood(rangerId_t id)
 {
   rangers[id].lastGood = xTaskGetTickCount();
@@ -197,7 +203,7 @@ void rangerRecover(rangerId_t cause)
       continue;
     }
     pca95x4SetOutput(PCA95X4_DEFAULT_ADDRESS, r->xshutPin);
-    vTaskDelay(M2T(2));
+    vTaskDelay(M2T(10));
     if (bringUp(r)) {
       r->off = false;
       r->failedReinits = 0;
@@ -230,7 +236,7 @@ static logByFunction_t zrAgeLogDef = {
   .acquireUInt16 = zrAge,
 };
 
-static uint8_t mifVersion = 2;
+static uint8_t mifVersion = 3;
 
 /**
  * Make-it-fly range sensor health.
@@ -263,7 +269,7 @@ LOG_GROUP_STOP(mifRng)
  */
 PARAM_GROUP_START(mif)
 /**
- * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone)
+ * @brief Make-it-fly firmware change level (1: range sensor recovery and barometer height fallback; 2: start-up retries, a failed Multi-ranger sensor no longer stops the drone; 3: sensor presence really checked, switched-off sensors retried)
  */
 PARAM_ADD(PARAM_UINT8 | PARAM_RONLY, version, &mifVersion)
 PARAM_GROUP_STOP(mif)
